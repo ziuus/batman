@@ -14,17 +14,25 @@ Modern laptops may provide a "conservation" mode that limits charging to prolong
 
 ## Features
 - Single-file CLI (`batman`) with no runtime dependencies beyond bash
-- Commands: status, enable/on, disable/off, toggle (80% limiter), interactive, help
-- `toggle`/`80` manages an 80% charge-band limiter (75-80%) via a background daemon that flips conservation mode at the band edges
-- Environment-variable overrides for sysfs paths (for testing or alternate hardware) and limiter tunables
+- Generic autodetection: works across any battery (`BAT0`, `BAT1`, `macsmc-battery`, etc.)
+- Multi-vendor hardware threshold support:
+  - **Standard Linux kernel 5.4+**: `/sys/class/power_supply/*/charge_control_end_threshold` (ASUS, Lenovo ThinkPad, Framework, System76, Dell, Apple Silicon, Sony, LG Gram, Samsung Galaxy Book, etc.)
+  - **Lenovo IdeaPad / Legion / Yoga ACPI**: `ideapad_acpi` conservation mode
+  - **Samsung**: `battery_life_extender`
+  - **Huawei**: `huawei-wmi` charge thresholds
+- Commands: `status`, `enable/on [pct]`, `disable/off`, `set <pct>`, `toggle/80`, `interactive`, `help`
+- Native hardware charge limit support on kernel ACPI (set directly to 60%, 80%, etc.) with software 75-80% daemon fallback for binary-only ECs
+- Environment-variable overrides for sysfs paths (for testing or alternate hardware)
 - CI builds release artifacts (.tar.gz and .deb) and publishes checksums
 
 ## Supported hardware
-BATMAN acts on kernel-exposed sysfs files. It's tested on systems that expose:
-- a battery under `/sys/class/power_supply/BAT0/` (capacity, status)
-- a vendor conservation control sysfs node (path configurable)
+BATMAN dynamically discovers battery devices and vendor-specific threshold interfaces in sysfs:
+- Standard kernel charge threshold: `/sys/class/power_supply/*/charge_control_end_threshold`
+- Lenovo IdeaPad ACPI: `/sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode`
+- Samsung battery life extender: `/sys/devices/platform/samsung/battery_life_extender`
+- Huawei charge thresholds: `/sys/devices/platform/huawei-wmi/charge_thresholds`
 
-If your hardware exposes equivalent sysfs nodes, BATMAN can be used by overriding the default paths via environment variables.
+If your hardware exposes a non-standard sysfs node, BATMAN can be configured by overriding `CONSERVATION_MODE=/path/to/sysfs`.
 
 ## Quick usage
 
