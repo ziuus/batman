@@ -83,8 +83,8 @@ sudo install -m 0755 batman /usr/local/bin/batman
 
 Option B — Use included installer (developer)
 ```bash
-# idempotent, supports --prefix and --no-sudo
-./install.sh --prefix="$HOME/.local"
+# idempotent, install without sudo into your user-owned prefix
+./install.sh --prefix="$HOME/.local" --no-sudo
 ```
 
 Option C — Build and create a .deb (CI produces this automatically on releases)
@@ -95,7 +95,7 @@ Option C — Build and create a .deb (CI produces this automatically on releases
 
 Notes
 - Prefer verifying SHA256 checksums before installing binary artifacts.
-- The repo includes an `install.sh` convenience script for local installs.
+- The repo includes an `install.sh` convenience script for local installs. It can be called from any working directory; keep `batman` alongside it. Ensure your user prefix's `bin` directory is on `PATH` (for example, `export PATH="$HOME/.local/bin:$PATH"`).
 
 ## Environment overrides (useful for testing)
 To run BATMAN against alternative or mocked sysfs paths, set one or more environment variables:
@@ -122,7 +122,7 @@ BATTERY_STATUS=/tmp/mock/status \
 - Script language: bash (shebang: `#!/usr/bin/env bash`)
 - Linting: run `shellcheck batman`
 - Smoke tests in CI use mocked sysfs files so CI runs on runners without real battery hardware
-- To run the included smoke test locally, run the test script in `tests/` (if present) or set env overrides and run `./batman status`
+- To run the included smoke test locally, run `python3 -m unittest discover -s tests -v` (installer regression tests, no hardware writes), or set env overrides and run `./batman status`
 
 ## CI / Packaging (what the repo provides)
 - GitHub Actions run shellcheck, a mocked smoke test, and package artifacts:
