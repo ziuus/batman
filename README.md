@@ -26,7 +26,9 @@ Modern laptops may provide a "conservation" mode that limits charging to prolong
 - CI builds release artifacts (.tar.gz and .deb) and publishes checksums
 
 ## Supported hardware
-BATMAN dynamically discovers battery devices and vendor-specific threshold interfaces in sysfs:
+BATMAN discovers battery devices and vendor-specific threshold interfaces in sysfs. When autodetecting, it prefers a battery with capacity, status and a native charge threshold together, and reports the selected battery path. Explicitly selecting a battery never borrows another battery's native threshold; a standard threshold override selects that same battery unless conflicting paths were provided (which are rejected). Vendor-specific platform controls may apply system-wide rather than to one battery. This selection policy does not imply support for every laptop or control driver.
+
+Known interface paths include:
 - Standard kernel charge threshold: `/sys/class/power_supply/*/charge_control_end_threshold`
 - Lenovo IdeaPad ACPI: `/sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode`
 - Samsung battery life extender: `/sys/devices/platform/samsung/battery_life_extender`
@@ -34,7 +36,7 @@ BATMAN dynamically discovers battery devices and vendor-specific threshold inter
 
 If your hardware exposes a non-standard sysfs node, BATMAN can be configured by overriding `CONSERVATION_MODE=/path/to/sysfs`. An override named `charge_control_end_threshold` uses the standard kernel percentage interface. Other overrides retain the binary 0/1 convention; do not point them at a different kind of control file.
 
-`set <pct>` supports integer values 1–100 only on the standard kernel percentage interface. On other interfaces it reports unsupported and does not change charging mode or start a limiter. For binary hardware, use `enable`, `disable`, or `toggle` explicitly. The [kernel ABI](https://www.kernel.org/doc/html/latest/admin-guide/abi-testing.html) notes that individual drivers may support only certain percentages, and can round accepted requests; use `batman status` to inspect their reported value.
+`set <pct>` supports integer values 1–100 only on the standard kernel percentage interface. On other interfaces it reports unsupported and does not change charging mode or start a limiter. For binary hardware, use `enable`, `disable`, or `toggle` explicitly. The [kernel ABI](https://www.kernel.org/doc/html/latest/admin-guide/abi-testing.html) notes that individual drivers may support only certain percentages, and can round accepted requests. Standard threshold updates read back the value; an exact mismatch or unreadable value is reported with a nonzero exit code, even when the write succeeded. No automatic rollback is attempted because the driver may already have applied a different limit; use `batman status` to inspect its reported value.
 
 ## Quick usage
 
@@ -102,8 +104,9 @@ Notes
 ## Environment overrides (useful for testing)
 To run BATMAN against alternative or mocked sysfs paths, set one or more environment variables:
 - CONSERVATION_MODE — explicit path to the standard `charge_control_end_threshold` node or a compatible binary conservation node
-- BATTERY_CAPACITY — path to battery capacity (default `/sys/class/power_supply/BAT0/capacity`)
-- BATTERY_STATUS — path to battery status (default `/sys/class/power_supply/BAT0/status`)
+- BATTERY_CAPACITY — path to battery capacity (defaults to the selected battery's `capacity` file)
+- BATTERY_STATUS — path to battery status (defaults to the selected battery's `status` file)
+- BATMAN_SYSFS_ROOT — override the sysfs discovery root (defaults to `/sys`; useful for isolated mock fixtures)
 - LIMIT80_HI / LIMIT80_LO / LIMIT80_INTERVAL — 80% limiter tunables (defaults 80, 75, 20s)
 - LIMIT80_PIDFILE / LIMIT80_LOG / LIMIT80_STATE — limiter state files (defaults in /tmp)
 
