@@ -39,6 +39,11 @@ print() { echo -e "$1$2${NC}"; }
 
 check_file() { [ -e "$1" ]; }
 
+# Kernel ABI reports a threshold percentage in 0..100. The CLI accepts
+# requested charge limits in 1..100; reject noncanonical/overflowing input.
+is_kernel_threshold() { [[ "$1" =~ ^(0|[1-9][0-9]?|100)$ ]]; }
+is_requested_threshold() { [[ "$1" =~ ^([1-9][0-9]?|100)$ ]]; }
+
 # ----------------- Dynamic Hardware Discovery -----------------
 
 detect_battery() {
@@ -67,7 +72,12 @@ detect_battery() {
 detect_threshold_interface() {
     # 1. Custom override from environment (for tests or manual hardware mapping)
     if [ -n "${CONSERVATION_MODE:-}" ]; then
-        INTERFACE_TYPE="custom"
+        # A standard kernel percentage node retains its semantics even when
+        # the caller supplies an explicit path. Other overrides remain binary.
+        case "${CONSERVATION_MODE##*/}" in
+            charge_control_end_threshold) INTERFACE_TYPE="kernel_threshold" ;;
+            *) INTERFACE_TYPE="custom" ;;
+        esac
         INTERFACE_PATH="$CONSERVATION_MODE"
         return 0
     fi
@@ -168,7 +178,7 @@ show_conservation_status() {
         kernel_threshold)
             if [ "$mode" = "100" ]; then
                 print "$YELLOW" "Conservation Mode: DISABLED (Full charge 100%)"
-            elif [[ "$mode" =~ ^[0-9]+$ ]]; then
+            elif is_kernel_threshold "$mode"; then
                 print "$GREEN" "Conservation Mode: ENABLED (Charge Limit: ${mode}%)"
             else
                 print "$BLUE" "Conservation Mode: Unknown ($mode)"
@@ -251,6 +261,10 @@ enable_conservation() {
 
     case "$INTERFACE_TYPE" in
         kernel_threshold)
+            if ! is_requested_threshold "$target"; then
+                print "$RED" "Invalid percentage: '$target'. Must be an integer between 1 and 100."
+                return 1
+            fi
             if write_raw "$INTERFACE_PATH" "$target"; then
                 print "$GREEN" "Conservation mode ENABLED (Threshold set to ${target}%)"
             else
@@ -335,7 +349,7 @@ disable_conservation() {
 
 set_threshold() {
     local target="$1"
-    if [[ ! "$target" =~ ^[0-9]+$ ]] || [ "$target" -lt 1 ] || [ "$target" -gt 100 ]; then
+    if ! is_requested_threshold "$target"; then
         print "$RED" "Invalid percentage: '$target'. Must be an integer between 1 and 100."
         return 1
     fi
@@ -343,12 +357,8 @@ set_threshold() {
     if [ "$INTERFACE_TYPE" = "kernel_threshold" ]; then
         enable_conservation "$target"
     else
-        print "$YELLOW" "Custom percentage not supported by EC firmware on this interface ($INTERFACE_TYPE)."
-        if [ "$target" -le 65 ]; then
-            enable_conservation
-        else
-            toggle_80
-        fi
+        print "$RED" "Custom percentage not supported on this interface ($INTERFACE_TYPE); no changes made."
+        return 1
     fi
 }
 
@@ -467,11 +477,13 @@ limit80_stop() {
 limit80_status() {
     if [ "$INTERFACE_TYPE" = "kernel_threshold" ]; then
         local cur
-        cur=$(cat "$INTERFACE_PATH" 2>/dev/null || echo 100)
+        cur=$(cat "$INTERFACE_PATH" 2>/dev/null || echo "?")
         if [ "$cur" = "80" ]; then
             print "$GREEN" "80% limiter: ACTIVE (hardware threshold set to 80%)"
-        else
+        elif is_kernel_threshold "$cur"; then
             print "$YELLOW" "80% limiter: INACTIVE (hardware threshold is ${cur}%)"
+        else
+            print "$YELLOW" "80% limiter: UNKNOWN (could not read a valid hardware threshold)"
         fi
     elif daemon_running; then
         local pid

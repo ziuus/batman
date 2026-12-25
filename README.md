@@ -14,7 +14,7 @@ Modern laptops may provide a "conservation" mode that limits charging to prolong
 
 ## Features
 - Single-file CLI (`batman`) with no runtime dependencies beyond bash
-- Generic autodetection: works across any battery (`BAT0`, `BAT1`, `macsmc-battery`, etc.)
+- Discovers battery and threshold interfaces under Linux sysfs. Actual support depends on the kernel driver and laptop firmware; the listed vendors are not a tested device matrix.
 - Multi-vendor hardware threshold support:
   - **Standard Linux kernel 5.4+**: `/sys/class/power_supply/*/charge_control_end_threshold` (ASUS, Lenovo ThinkPad, Framework, System76, Dell, Apple Silicon, Sony, LG Gram, Samsung Galaxy Book, etc.)
   - **Lenovo IdeaPad / Legion / Yoga ACPI**: `ideapad_acpi` conservation mode
@@ -32,7 +32,9 @@ BATMAN dynamically discovers battery devices and vendor-specific threshold inter
 - Samsung battery life extender: `/sys/devices/platform/samsung/battery_life_extender`
 - Huawei charge thresholds: `/sys/devices/platform/huawei-wmi/charge_thresholds`
 
-If your hardware exposes a non-standard sysfs node, BATMAN can be configured by overriding `CONSERVATION_MODE=/path/to/sysfs`.
+If your hardware exposes a non-standard sysfs node, BATMAN can be configured by overriding `CONSERVATION_MODE=/path/to/sysfs`. An override named `charge_control_end_threshold` uses the standard kernel percentage interface. Other overrides retain the binary 0/1 convention; do not point them at a different kind of control file.
+
+`set <pct>` supports integer values 1–100 only on the standard kernel percentage interface. On other interfaces it reports unsupported and does not change charging mode or start a limiter. For binary hardware, use `enable`, `disable`, or `toggle` explicitly. The [kernel ABI](https://www.kernel.org/doc/html/latest/admin-guide/abi-testing.html) notes that individual drivers may support only certain percentages, and can round accepted requests; use `batman status` to inspect their reported value.
 
 ## Quick usage
 
@@ -99,7 +101,7 @@ Notes
 
 ## Environment overrides (useful for testing)
 To run BATMAN against alternative or mocked sysfs paths, set one or more environment variables:
-- CONSERVATION_MODE — path to the conservation_mode node
+- CONSERVATION_MODE — explicit path to the standard `charge_control_end_threshold` node or a compatible binary conservation node
 - BATTERY_CAPACITY — path to battery capacity (default `/sys/class/power_supply/BAT0/capacity`)
 - BATTERY_STATUS — path to battery status (default `/sys/class/power_supply/BAT0/status`)
 - LIMIT80_HI / LIMIT80_LO / LIMIT80_INTERVAL — 80% limiter tunables (defaults 80, 75, 20s)
@@ -115,14 +117,14 @@ BATTERY_STATUS=/tmp/mock/status \
 
 ## How it works (brief)
 - Reads battery capacity and status from the configured `BATTERY_CAPACITY` and `BATTERY_STATUS` sysfs files.
-- Reads/writes the `CONSERVATION_MODE` sysfs file to enable/disable conservation (writes `1` to enable, `0` to disable).
+- Reads/writes the selected threshold or conservation interface. Standard kernel percentage thresholds use 1–100 commands, with 100 for full charge; recognized binary controls use 0/1. Vendor-specific interfaces may use other formats.
 - If direct write is not permitted, the script falls back to using `sudo tee` when appropriate (user will be prompted for password).
 
 ## Development & testing
 - Script language: bash (shebang: `#!/usr/bin/env bash`)
 - Linting: run `shellcheck batman`
 - Smoke tests in CI use mocked sysfs files so CI runs on runners without real battery hardware
-- To run the included smoke test locally, run `python3 -m unittest discover -s tests -v` (installer regression tests, no hardware writes), or set env overrides and run `./batman status`
+- To run the included smoke test locally, run `python3 -m unittest discover -s tests -v` (installer and mocked CLI threshold regressions, no hardware writes), or set env overrides and run `./batman status`
 
 ## CI / Packaging (what the repo provides)
 - GitHub Actions run shellcheck, a mocked smoke test, and package artifacts:
