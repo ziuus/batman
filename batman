@@ -46,27 +46,61 @@ is_requested_threshold() { [[ "$1" =~ ^([1-9][0-9]?|100)$ ]]; }
 
 # ----------------- Dynamic Hardware Discovery -----------------
 
+# Keep the discovery root injectable for hermetic sysfs fixtures.
+SYSFS_ROOT="${BATMAN_SYSFS_ROOT:-/sys}"
+
+same_battery_dir() {
+    local left right
+    left=$(readlink -f -- "$1") || return 1
+    right=$(readlink -f -- "$2") || return 1
+    [ "$left" = "$right" ]
+}
+
 detect_battery() {
-    if [ -n "${BATTERY_CAPACITY:-}" ] && [ -n "${BATTERY_STATUS:-}" ]; then
-        BATTERY_DIR="$(dirname "${BATTERY_CAPACITY}")"
-        return 0
+    local explicit_dir="" threshold_dir="" bat first_bat=""
+
+    # Explicit paths select one battery. Fill in only its missing counterpart.
+    if [ -n "${BATTERY_CAPACITY:-}" ]; then
+        explicit_dir=$(dirname -- "$BATTERY_CAPACITY")
+    fi
+    if [ -n "${BATTERY_STATUS:-}" ]; then
+        if [ -n "$explicit_dir" ] && ! same_battery_dir "$explicit_dir" "$(dirname -- "$BATTERY_STATUS")"; then
+            print "$RED" "Battery capacity and status paths refer to different batteries; no changes made."
+            return 1
+        fi
+        explicit_dir=$(dirname -- "$BATTERY_STATUS")
     fi
 
-    local bat
-    for bat in /sys/class/power_supply/*; do
-        [ -e "$bat" ] || continue
-        if [ -f "$bat/type" ] && [ "$(cat "$bat/type" 2>/dev/null)" = "Battery" ]; then
-            BATTERY_CAPACITY="${BATTERY_CAPACITY:-$bat/capacity}"
-            BATTERY_STATUS="${BATTERY_STATUS:-$bat/status}"
-            BATTERY_DIR="$bat"
-            return 0
+    # A standard explicit threshold must belong to that same battery.
+    if [ -n "${CONSERVATION_MODE:-}" ] && [ "${CONSERVATION_MODE##*/}" = "charge_control_end_threshold" ]; then
+        threshold_dir=$(dirname -- "$CONSERVATION_MODE")
+        if [ -n "$explicit_dir" ] && ! same_battery_dir "$explicit_dir" "$threshold_dir"; then
+            print "$RED" "Charge threshold and selected battery paths differ; no changes made."
+            return 1
         fi
-    done
+        explicit_dir="$threshold_dir"
+    fi
 
-    # Fallback to standard BAT0 if sysfs is empty or not yet populated
-    BATTERY_CAPACITY="${BATTERY_CAPACITY:-/sys/class/power_supply/BAT0/capacity}"
-    BATTERY_STATUS="${BATTERY_STATUS:-/sys/class/power_supply/BAT0/status}"
-    BATTERY_DIR="${BATTERY_DIR:-/sys/class/power_supply/BAT0}"
+    if [ -n "$explicit_dir" ]; then
+        BATTERY_DIR="$explicit_dir"
+    else
+        # Prefer a battery with capacity/status and a native charge threshold.
+        # Otherwise retain the first battery; never borrow another battery's node.
+        for bat in "$SYSFS_ROOT"/class/power_supply/*; do
+            [ -f "$bat/type" ] || continue
+            [ "$(cat "$bat/type" 2>/dev/null || true)" = "Battery" ] || continue
+            if [ -z "$first_bat" ]; then
+                first_bat="$bat"
+            fi
+            if [ -f "$bat/capacity" ] && [ -f "$bat/status" ] && [ -f "$bat/charge_control_end_threshold" ]; then
+                first_bat="$bat"
+                break
+            fi
+        done
+        BATTERY_DIR="${first_bat:-$SYSFS_ROOT/class/power_supply/BAT0}"
+    fi
+    BATTERY_CAPACITY="${BATTERY_CAPACITY:-$BATTERY_DIR/capacity}"
+    BATTERY_STATUS="${BATTERY_STATUS:-$BATTERY_DIR/status}"
 }
 
 detect_threshold_interface() {
@@ -91,24 +125,14 @@ detect_threshold_interface() {
         return 0
     fi
 
-    local bat
-    for bat in /sys/class/power_supply/*; do
-        [ -e "$bat" ] || continue
-        if [ -f "$bat/charge_control_end_threshold" ]; then
-            INTERFACE_TYPE="kernel_threshold"
-            INTERFACE_PATH="$bat/charge_control_end_threshold"
-            CONSERVATION_MODE="$INTERFACE_PATH"
-            return 0
-        fi
-    done
 
     # 3. Lenovo IdeaPad platform drivers (independent of specific PCI bus layout)
     local p
-    for p in /sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode \
-             /sys/devices/platform/VPC2004:00/conservation_mode \
-             /sys/devices/platform/*ideapad*/conservation_mode \
-             /sys/devices/pci*/*/*/*/VPC2004:00/conservation_mode \
-             /sys/devices/pci*/*/*/VPC2004:00/conservation_mode; do
+    for p in "$SYSFS_ROOT"/bus/platform/drivers/ideapad_acpi/*/conservation_mode \
+             "$SYSFS_ROOT"/devices/platform/VPC2004:00/conservation_mode \
+             "$SYSFS_ROOT"/devices/platform/*ideapad*/conservation_mode \
+             "$SYSFS_ROOT"/devices/pci*/*/*/*/VPC2004:00/conservation_mode \
+             "$SYSFS_ROOT"/devices/pci*/*/*/VPC2004:00/conservation_mode; do
         if [ -f "$p" ]; then
             INTERFACE_TYPE="ideapad_conservation"
             INTERFACE_PATH="$p"
@@ -118,17 +142,17 @@ detect_threshold_interface() {
     done
 
     # 4. Samsung Battery Life Extender (caps at 80%)
-    if [ -f /sys/devices/platform/samsung/battery_life_extender ]; then
+    if [ -f "$SYSFS_ROOT/devices/platform/samsung/battery_life_extender" ]; then
         INTERFACE_TYPE="samsung_extender"
-        INTERFACE_PATH="/sys/devices/platform/samsung/battery_life_extender"
+        INTERFACE_PATH="$SYSFS_ROOT/devices/platform/samsung/battery_life_extender"
         CONSERVATION_MODE="$INTERFACE_PATH"
         return 0
     fi
 
     # 5. Huawei WMI charge thresholds
-    if [ -f /sys/devices/platform/huawei-wmi/charge_thresholds ]; then
+    if [ -f "$SYSFS_ROOT/devices/platform/huawei-wmi/charge_thresholds" ]; then
         INTERFACE_TYPE="huawei_threshold"
-        INTERFACE_PATH="/sys/devices/platform/huawei-wmi/charge_thresholds"
+        INTERFACE_PATH="$SYSFS_ROOT/devices/platform/huawei-wmi/charge_thresholds"
         CONSERVATION_MODE="$INTERFACE_PATH"
         return 0
     fi
@@ -147,6 +171,7 @@ detect_threshold_interface || true
 
 show_battery_info() {
     print "$BLUE" "=== BATTERY INFORMATION ==="
+    print "$BLUE" "Battery: $BATTERY_DIR"
     if check_file "$BATTERY_CAPACITY"; then
         capacity=$(cat "$BATTERY_CAPACITY" 2>/dev/null || echo "N/A")
         print "$GREEN" "Battery Capacity: ${capacity}%"
@@ -252,6 +277,34 @@ write_conservation() {
 
 # ----------------- Control Actions -----------------
 
+set_kernel_threshold() {
+    local target="$1" actual
+    if ! is_requested_threshold "$target"; then
+        print "$RED" "Invalid percentage: '$target'. Must be an integer between 1 and 100."
+        return 1
+    fi
+    if ! write_raw "$INTERFACE_PATH" "$target"; then
+        print "$RED" "Failed to write charge threshold ${target}%"
+        return 1
+    fi
+
+    # The kernel ABI allows supported steps/ranges. A successful write is not
+    # proof that the driver accepted the requested value exactly.
+    if ! actual=$(cat "$INTERFACE_PATH" 2>/dev/null) || ! is_kernel_threshold "$actual"; then
+        print "$YELLOW" "Requested ${target}% was written, but the actual threshold could not be verified."
+        return 1
+    fi
+    if [ "$actual" != "$target" ]; then
+        print "$YELLOW" "Requested ${target}%; driver reports ${actual}%. Requested threshold was not set exactly."
+        return 1
+    fi
+    if [ "$actual" = "100" ]; then
+        print "$GREEN" "Conservation mode DISABLED (Verified threshold: 100%)"
+    else
+        print "$GREEN" "Conservation mode ENABLED (Verified threshold: ${actual}%)"
+    fi
+}
+
 enable_conservation() {
     local target="${1:-60}"
     if [ "$INTERFACE_TYPE" = "none" ] || [ -z "$INTERFACE_PATH" ]; then
@@ -261,16 +314,7 @@ enable_conservation() {
 
     case "$INTERFACE_TYPE" in
         kernel_threshold)
-            if ! is_requested_threshold "$target"; then
-                print "$RED" "Invalid percentage: '$target'. Must be an integer between 1 and 100."
-                return 1
-            fi
-            if write_raw "$INTERFACE_PATH" "$target"; then
-                print "$GREEN" "Conservation mode ENABLED (Threshold set to ${target}%)"
-            else
-                print "$RED" "Failed to set conservation threshold to ${target}%"
-                return 1
-            fi
+            set_kernel_threshold "$target"
             ;;
         ideapad_conservation|custom)
             if daemon_running 2>/dev/null; then
@@ -310,12 +354,7 @@ disable_conservation() {
 
     case "$INTERFACE_TYPE" in
         kernel_threshold)
-            if write_raw "$INTERFACE_PATH" 100; then
-                print "$GREEN" "Conservation mode DISABLED (100% full charge)"
-            else
-                print "$RED" "Failed to disable conservation threshold"
-                return 1
-            fi
+            set_kernel_threshold 100
             ;;
         ideapad_conservation|custom)
             if daemon_running 2>/dev/null; then
