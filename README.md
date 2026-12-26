@@ -36,7 +36,11 @@ Known interface paths include:
 
 If your hardware exposes a non-standard sysfs node, BATMAN can be configured by overriding `CONSERVATION_MODE=/path/to/sysfs`. An override named `charge_control_end_threshold` uses the standard kernel percentage interface. Other overrides retain the binary 0/1 convention; do not point them at a different kind of control file.
 
-`set <pct>` supports integer values 1–100 only on the standard kernel percentage interface. On other interfaces it reports unsupported and does not change charging mode or start a limiter. For binary hardware, use `enable`, `disable`, or `toggle` explicitly. The [kernel ABI](https://www.kernel.org/doc/html/latest/admin-guide/abi-testing.html) notes that individual drivers may support only certain percentages, and can round accepted requests. Standard threshold updates read back the value; an exact mismatch or unreadable value is reported with a nonzero exit code, even when the write succeeded. No automatic rollback is attempted because the driver may already have applied a different limit; use `batman status` to inspect its reported value.
+`set <pct>` supports integer values 1–100 only on the standard kernel percentage interface. On other interfaces it reports unsupported and does not change charging mode or start a limiter. For binary hardware, use `enable`, `disable`, or `toggle` explicitly.
+
+Similarly, `enable [pct]` (or `on [pct]`) accepts an explicit integer percentage only on the standard kernel percentage interface. Invalid, empty, unsupported or surplus arguments are rejected without changing charging mode, rather than silently substituting a fixed vendor cap. Use `batman enable` with no percentage for the hardware’s native conservation setting.
+
+The [kernel ABI](https://www.kernel.org/doc/html/latest/admin-guide/abi-testing.html) notes that individual drivers may support only certain percentages, and can round accepted requests. Standard threshold updates read back the value; an exact mismatch or unreadable value is reported with a nonzero exit code, even when the write succeeded. No automatic rollback is attempted because the driver may already have applied a different limit; use `batman status` to inspect its reported value.
 
 ## Quick usage
 

@@ -306,9 +306,24 @@ set_kernel_threshold() {
 }
 
 enable_conservation() {
-    local target="${1:-60}"
+    local target=60
+    if [ "$#" -gt 1 ]; then
+        print "$RED" "Usage: $0 enable [percentage (1-100)]"
+        return 2
+    fi
+    if [ "$#" -eq 1 ]; then
+        target="$1"
+        if ! is_requested_threshold "$target"; then
+            print "$RED" "Invalid percentage: '$target'. Must be an integer between 1 and 100."
+            return 1
+        fi
+    fi
     if [ "$INTERFACE_TYPE" = "none" ] || [ -z "$INTERFACE_PATH" ]; then
         print "$RED" "No hardware conservation interface available on this system"
+        return 1
+    fi
+    if [ "$#" -eq 1 ] && [ "$INTERFACE_TYPE" != "kernel_threshold" ]; then
+        print "$RED" "Explicit percentage not supported on this interface ($INTERFACE_TYPE); no changes made. Use 'batman enable' for its native conservation setting."
         return 1
     fi
 
@@ -600,7 +615,8 @@ Usage: $0 [command]
 
 Commands:
   status        Show battery, conservation and 80% limiter status
-  enable|on     Enable conservation mode (hardware limit or ≈60% cap) - may require sudo
+  enable|on [pct] Enable native conservation mode (may require sudo)
+                  Explicit pct only on the standard kernel percentage interface
   disable|off   Disable conservation mode (charges to 100%) - may require sudo
   toggle|80     Toggle 80% limiter (native hardware threshold or 75-80% daemon)
   set <pct>     Set custom threshold percentage (e.g. 60, 80, 100) on supported hardware
@@ -651,7 +667,7 @@ case "${1:-status}" in
         limit80_status
         ;;
     enable|on)
-        enable_conservation "${2:-60}"
+        enable_conservation "${@:2}"
         ;;
     disable|off)
         disable_conservation
