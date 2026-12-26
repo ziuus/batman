@@ -142,34 +142,12 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare .deb layout
+      - name: Build Debian artifact with package-owned path and root ownership
         run: |
           set -euo pipefail
-          PKG=batman
-          RAW_TAG=${GITHUB_REF#refs/tags/}
-          if [ "$RAW_TAG" = "$GITHUB_REF" ]; then
-            TAG=dev
-          else
-            TAG=$RAW_TAG
-          fi
-          # produce a Debian-friendly version: strip any leading non-digit chars
-          # e.g. v1.0.3 -> 1.0.3 ; remove prefixes like 'release-' as well
-          VER=$(echo "$TAG" | sed -E 's/^[^0-9]*//')
-          if [ -z "$VER" ]; then
-            VER="0.0.0-dev"
-          fi
-          echo "Computed Debian version: $VER"
-          OUT=$PWD/out
-          BUILD=$PWD/build/${PKG}_${VER}
-          mkdir -p "$BUILD"/usr/local/bin
-          mkdir -p "$BUILD"/DEBIAN
-          cp ./batman "$BUILD"/usr/local/bin/batman
-          chmod 0755 "$BUILD"/usr/local/bin/batman
-          echo -e "Package: batman\nVersion: ${VER}\nSection: utils\nPriority: optional\nArchitecture: all\nDepends: bash\nMaintainer: ${GITHUB_REPOSITORY_OWNER} <>\nDescription: Simple battery manager CLI\n A tiny CLI to toggle Lenovo conservation mode and show battery status." > "$BUILD"/DEBIAN/control
-          dpkg-deb --build "$BUILD"
-          mkdir -p "$OUT"
-          # Preserve the exact public release filename before checksumming.
-          mv "${BUILD}.deb" "$OUT/batman-${TAG}.deb"
+          TAG=${GITHUB_REF#refs/tags/}
+          if [ "$TAG" = "$GITHUB_REF" ]; then TAG=dev; fi
+          bash scripts/build-deb.sh "$PWD/out" "$TAG"
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:

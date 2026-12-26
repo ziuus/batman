@@ -109,11 +109,25 @@ Option B — Use included installer (developer)
 ./install.sh --prefix="$HOME/.local" --no-sudo
 ```
 
-Option C — Build and create a .deb (CI produces this automatically on releases)
+Option C — Build a local Debian package (no installation)
 ```bash
-# build a .deb locally (example)
-# see docs/packaging or CI workflow for the exact steps used in releases
+bash scripts/build-deb.sh ./out dev
+dpkg-deb --contents ./out/batman-dev.deb
 ```
+
+The corrected Debian package owns `/usr/bin/batman` with root ownership in
+the archive. Manual tar/source installations remain separate in
+`/usr/local/bin` or `~/.local/bin`; the new package contains no migration
+script that removes or overwrites those manual copies. If several commands
+are present, use `type -a batman` to see which takes precedence, or invoke
+`/usr/bin/batman status` to deliberately use the Debian-installed copy.
+
+**Upgrading an older .deb:** previous BATMAN packages owned
+`/usr/local/bin/batman`. The package manager normally removes an obsolete
+package-owned file during an upgrade, even if it was manually replaced.
+Check `dpkg-query -S /usr/local/bin/batman` before upgrading and back up
+any custom copy you want to keep outside that old package-owned path.
+Do not delete manual files merely to switch to the new package.
 
 Notes
 - Prefer verifying SHA256 checksums before installing binary artifacts.
